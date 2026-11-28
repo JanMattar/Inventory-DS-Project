@@ -126,20 +126,20 @@ func (s *Server) ReadProducts(req *inventoryv1.ReadProductsRequest, stream inven
 
 func (s *Server) CreateProduct(ctx context.Context, req *inventoryv1.CreateProductRequest) (*inventoryv1.CreateProductResponse, error) {
 	s.servedBy(ctx)
-	res, err := s.runWrite(ctx, createCommand(req))
+	p, err := oneProduct(s.runWrite(ctx, createCommand(req)))
 	if err != nil {
 		return nil, err
 	}
-	return &inventoryv1.CreateProductResponse{Product: res.GetProducts()[0]}, nil
+	return &inventoryv1.CreateProductResponse{Product: p}, nil
 }
 
 func (s *Server) UpdateProduct(ctx context.Context, req *inventoryv1.UpdateProductRequest) (*inventoryv1.UpdateProductResponse, error) {
 	s.servedBy(ctx)
-	res, err := s.runWrite(ctx, updateCommand(req))
+	p, err := oneProduct(s.runWrite(ctx, updateCommand(req)))
 	if err != nil {
 		return nil, err
 	}
-	return &inventoryv1.UpdateProductResponse{Product: res.GetProducts()[0]}, nil
+	return &inventoryv1.UpdateProductResponse{Product: p}, nil
 }
 
 // DeleteProducts is client streaming: one message per product, all deleted
@@ -159,11 +159,11 @@ func (s *Server) DeleteProducts(stream inventoryv1.Inventory_DeleteProductsServe
 // AddStock is a read-modify-write: the new stock depends on the old one.
 func (s *Server) AddStock(ctx context.Context, req *inventoryv1.AddStockRequest) (*inventoryv1.AddStockResponse, error) {
 	s.servedBy(ctx)
-	res, err := s.runWrite(ctx, addStockCommand(req))
+	p, err := oneProduct(s.runWrite(ctx, addStockCommand(req)))
 	if err != nil {
 		return nil, err
 	}
-	return &inventoryv1.AddStockResponse{Product: res.GetProducts()[0]}, nil
+	return &inventoryv1.AddStockResponse{Product: p}, nil
 }
 
 // PlaceOrder is client streaming: one message per item, applied by ONE
@@ -189,6 +189,22 @@ func (s *Server) PlaceOrder(stream inventoryv1.Inventory_PlaceOrderServer) error
 // servedBy tells the caller which node answered (metadata `served-by`).
 func (s *Server) servedBy(ctx context.Context) {
 	_ = grpc.SetHeader(ctx, metadata.Pairs("served-by", s.NodeID))
+}
+
+// oneProduct returns the product of a write that changes one product. A
+// successful result without one can only be the saved answer of another kind
+// of write (e.g. a delete) whose Client-Id and Request-Seq the client sent
+// again with this write: a client error (400), never an index panic that
+// would crash the server.
+func oneProduct(res *inventoryv1.Result, err error) (*inventoryv1.Product, error) {
+	if err != nil {
+		return nil, err
+	}
+	if len(res.GetProducts()) != 1 {
+		return nil, status.Error(codes.InvalidArgument,
+			"this Request-Seq was already used by a different write: use a new one")
+	}
+	return res.GetProducts()[0], nil
 }
 
 // recvAll reads a client stream until the client closes it (io.EOF).

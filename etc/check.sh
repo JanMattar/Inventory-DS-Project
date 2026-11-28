@@ -97,6 +97,16 @@ for B in http://localhost:18080 http://localhost:18081; do
   expect 409 POST   "/v1/orders" -H "$J" -H "Client-Id: $C" -H 'Request-Seq: 1' -d "$(order '{"skuId":"'$P'apple","quantity":1}')"
   expect 400 POST   "/v1/orders" -H "$J" -H "Client-Id: $C" -d "$(order '{"skuId":"'$P'apple","quantity":1}')"
   has "new seq applied, stale seq not" "/v1/products/${P}apple" '"stock":6'
+  # a failed write keeps its answer: after a refill, a late copy is still 409 and orders nothing
+  expect 409 POST   "/v1/orders" -H "$J" -H "Client-Id: $C" -H 'Request-Seq: 3' -d "$(order '{"skuId":"'$P'cherry","quantity":6}')"
+  expect 200 PATCH  "/v1/products/${P}cherry/stock" -H "$J" -d '{"add":1}'
+  expect 409 POST   "/v1/orders" -H "$J" -H "Client-Id: $C" -H 'Request-Seq: 3' -d "$(order '{"skuId":"'$P'cherry","quantity":6}')"
+  has "a late copy of a failed order orders nothing" "/v1/products/${P}cherry" '"stock":6'
+  # a seq reused by another kind of write is a 400 (it used to crash the server)
+  expect 201 POST   "/v1/products" -H "$J" -d '{"skuId":"'$P'tmp","name":"Tmp","priceCents":1}'
+  expect 204 DELETE "/v1/products/${P}tmp" -H "Client-Id: $C" -H 'Request-Seq: 4'
+  expect 400 PATCH  "/v1/products/${P}apple/stock" -H "$J" -H "Client-Id: $C" -H 'Request-Seq: 4' -d '{"add":1}'
+  has "the reused seq changed nothing" "/v1/products/${P}apple" '"stock":6'
   # delete one (DELETE) / several (PATCH batch)
   expect 412 DELETE "/v1/products/${P}banana" -H 'If-Match: "1"'
   expect 204 DELETE "/v1/products/${P}banana"

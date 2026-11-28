@@ -44,6 +44,10 @@ curl -s  "$B/v1/products/apple"                                              ; e
 curl -si -X POST "$B/v1/orders" -H "$J" -H 'Client-Id: alice' -H 'Request-Seq: 2' -d '{"items":[{"skuId":"apple","quantity":1}]}' | head -1  # 200: new, apple 6
 curl -si -X POST "$B/v1/orders" -H "$J" -H 'Client-Id: alice' -H 'Request-Seq: 1' -d '{"items":[{"skuId":"apple","quantity":1}]}' | head -1  # 409: older than the last
 curl -si -X POST "$B/v1/orders" -H "$J" -H 'Client-Id: alice' -d '{"items":[{"skuId":"apple","quantity":1}]}' | head -1  # 400: one header only
+curl -si -X POST "$B/v1/orders" -H "$J" -H 'Client-Id: alice' -H 'Request-Seq: 3' -d '{"items":[{"skuId":"cherry","quantity":6}]}' | head -1  # 409: only 5 cherries (the failure is saved too)
+curl -s  -X PATCH "$B/v1/products/cherry/stock" -H "$J" -d '{"add":1}'      ; echo  # 200: cherry 5 -> 6
+curl -si -X POST "$B/v1/orders" -H "$J" -H 'Client-Id: alice' -H 'Request-Seq: 3' -d '{"items":[{"skuId":"cherry","quantity":6}]}' | head -1  # 409: a late copy gets the saved answer
+curl -s  "$B/v1/products/cherry"                                             ; echo  # stock 6: the order alice was told failed never happens
 # --- delete: DELETE one, PATCH batch -> DeleteProducts ---------------------
 curl -si -X DELETE "$B/v1/products/kiwi" -H 'If-Match: "9"' | head -1        # 412: kiwi is at 8
 curl -si -X DELETE "$B/v1/products/kiwi" | head -1                           # 204

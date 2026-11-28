@@ -50,7 +50,7 @@ A product is `{skuId, name, priceCents, stock, version}`. Eight REST operations 
 
 - **Consistency:** reads take `?consistency=sequential|linearizable` (default sequential). All writes are linearizable. Unknown values give 400.
 - **Versions:** `version` is the store revision of a product's last change (one counter for the whole store). `If-Match: "N"` writes only if the product is still at version N, otherwise 412.
-- **Safe retries:** writes take optional `Client-Id` and `Request-Seq` headers. The same number again is a retry (not applied twice), a smaller one is 409.
+- **Safe retries:** writes take optional `Client-Id` and `Request-Seq` headers. The same number again is a retry: not applied twice, it gets the saved answer, also when that answer was a failure. A smaller one is 409.
 - **Errors** are `application/problem+json` (RFC 9457). Every operation may also return 500, 501, 503 or 504.
 
 gRPC status codes become HTTP status codes in one place, `httpStatusFromGRPC` in `internal/httpapi/handlers.go`:

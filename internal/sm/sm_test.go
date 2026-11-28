@@ -150,8 +150,11 @@ func TestExecute(t *testing.T) {
 		{"the same seq again is a retry: not applied again",
 			`client_id: "alice" seq: 5 add_stock { sku_id: "apple" add: 1 }`, OK, ``},
 		{"an older seq is refused", `client_id: "alice" seq: 4 add_stock { sku_id: "apple" add: 1 }`, Stale, ``},
-		{"a failed write is not remembered",
-			`client_id: "bob" seq: 1 add_stock { sku_id: "kiwi" add: 1 }`, NotFound, ``},
+		{"a failed write is remembered too, and changes no product",
+			`client_id: "bob" seq: 1 add_stock { sku_id: "kiwi" add: 1 }`, NotFound,
+			`revision: 7 ` + apple + banana + cherry + alice +
+				`sessions { key: "bob" value { last_seq: 1 result {
+				   code: CODE_NOT_FOUND message: "product \"kiwi\" not found" } } }`},
 		{"a client id without a seq", `client_id: "bob" add_stock { sku_id: "apple" add: 1 }`, Invalid, ``},
 		{"an empty command", ``, Invalid, ``},
 	}
@@ -227,6 +230,44 @@ func TestRetryReturnsSavedResult(t *testing.T) {
 	}
 	if !proto.Equal(s, after) || s.GetProducts()["apple"].GetStock() != 6 {
 		t.Fatalf("the retry changed the state: apple stock %d, want 6", s.GetProducts()["apple"].GetStock())
+	}
+}
+
+// A failed write keeps its outcome: after the state changes so that it could
+// now succeed, a late copy of it still gets the first answer and changes
+// nothing (an order the client was told failed never happens later).
+func TestRetryOfFailureStaysFailed(t *testing.T) {
+	tests := []struct {
+		name, first, between, check string
+		code                        inventoryv1.Code
+	}{
+		{"an order out of stock, then the stock is refilled",
+			`client_id: "bob" seq: 1 place_order { lines { sku_id: "cherry" quantity: 1 } }`,
+			`add_stock { sku_id: "cherry" add: 5 }`, "cherry", OutOfStock},
+		{"a delete of a missing product, then the product is created",
+			`client_id: "erin" seq: 1 delete { targets { sku_id: "kiwi" } }`,
+			`create { sku_id: "kiwi" name: "Kiwi" price_cents: 30 stock: 5 }`, "kiwi", NotFound},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s := fixture(t)
+			c := parse(t, tc.first, &inventoryv1.Command{})
+			first := Execute(s, c)
+			if first.GetCode() != tc.code {
+				t.Fatalf("first try: %v, want %v", first.GetCode(), tc.code)
+			}
+			if r := Execute(s, parse(t, tc.between, &inventoryv1.Command{})); r.GetCode() != OK {
+				t.Fatalf("%s: %v", tc.between, r)
+			}
+			before := proto.Clone(s)
+			late := Execute(s, c) // a late copy of the same request
+			if !proto.Equal(late, first) {
+				t.Errorf("late copy got %v, want the first answer %v", late, first)
+			}
+			if !proto.Equal(s, before) {
+				t.Errorf("the late copy changed the state: %s is now %v", tc.check, s.GetProducts()[tc.check])
+			}
+		})
 	}
 }
 

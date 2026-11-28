@@ -10,9 +10,10 @@
 //   - Execute runs one command on the state: it updates the state in place
 //     and returns the Result for the client. It is the only code that
 //     changes the state.
-//   - A command that fails changes nothing: an order or a batch delete is
-//     all or nothing. Every item is checked first; only then is anything
-//     applied.
+//   - A command that fails changes no product and no revision: an order or
+//     a batch delete is all or nothing. Every item is checked first; only
+//     then is anything applied. (A write with a client id and seq still
+//     records its answer, failed or not, in the client's session.)
 //   - Every successful write takes the next store revision, and every
 //     product it touches gets that revision as its version.
 //
@@ -66,9 +67,12 @@ func Execute(s *inventoryv1.State, c *inventoryv1.Command) *inventoryv1.Result {
 	}
 
 	res := write(s, c)
-	// Only an applied write is remembered: a failed one changed nothing, so
-	// running it again on a retry is safe, and the state stays unchanged.
-	if client != "" && res.GetCode() == inventoryv1.Code_CODE_OK {
+	// Every outcome is remembered, a failure too: a request has ONE outcome,
+	// decided the first time it runs. A failed write could succeed if it ran
+	// again later (stock refilled, a product created), so a late copy of it
+	// must get the saved failure, not run again. The products and the
+	// revision stay unchanged; only the client's session records the answer.
+	if client != "" {
 		if s.Sessions == nil {
 			s.Sessions = map[string]*inventoryv1.Session{}
 		}

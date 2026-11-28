@@ -15,8 +15,9 @@ info:
       between (412 otherwise).
     * Safe retries: writes take optional `Client-Id` and `Request-Seq`
       headers (one write at a time, increasing numbers). Same number = a
-      retry: not applied again, the saved answer is returned. Smaller
-      number = 409.
+      retry: not applied again, the saved answer is returned (a failure
+      too). Smaller number = 409. A number already used by a different
+      kind of write = 400.
     * Read-modify-write: `PATCH /v1/products/{skuId}/stock` and
       `POST /v1/orders`.
     * Batch delete: `PATCH /v1/products` with `{"delete": [skuIds]}`.

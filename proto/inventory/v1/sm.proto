@@ -18,9 +18,10 @@ message State {
   map<string, Product> products = 1;  // sku_id -> product
   int64 revision = 2;                 // the store's version counter: the last
                                       // version handed out (0 = none yet)
-  map<string, Session> sessions = 3;  // client_id -> its last applied write
+  map<string, Session> sessions = 3;  // client_id -> its last write (failed or not)
 }
-// Safe retries: the last write a client got applied, and its answer.
+// Safe retries: the last write of a client, and its answer, also a failure:
+// a late copy of the write gets this answer and never runs again.
 message Session {
   int64 last_seq = 1;
   Result result = 2;
